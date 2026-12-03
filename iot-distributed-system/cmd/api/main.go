@@ -1,88 +1,67 @@
 package main
 
 import (
-	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"iot-distributed-system/internal/database"
 	"iot-distributed-system/internal/models"
-	"math/rand"
+	"log"
 	"net/http"
-	"os"
-	"os/signal"
-	"time"
 )
 
-const apiURL = "http://localhost:8080/api/sensor/data"
-
 func main() {
-	go simulateSensor("T010", "temperature", 3*time.Second)
-	go simulateSensor("T011", "humidity", 4*time.Second)
-	go simulateSensor("T012", "luminosity", 5*time.Second)
-	go simulateSensor("T013", "motion", 6*time.Second)
+	db, err := database.InitDB()
+	if err != nil {
+		log.Fatal("Erro ao iniciar banco:", err)
+	}
+	defer db.Close()
 
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/sensor/data", handlePostData(db))
+	mux.HandleFunc("GET /api/sensor/data", handleGetData(db))
 
-	<-stop
-
-	fmt.Println("Encerrando..")
+	fmt.Println("API rodando em http://localhost:8080 ...")
+	log.Fatal(http.ListenAndServe(":8080", mux))
 }
 
-func generateReading(id, sensorType string) models.Sensor {
+func handlePostData(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
 
-	var value float64
+		var reading models.Sensor
+		err := json.NewDecoder(r.Body).Decode(&reading)
+		if err != nil {
+			http.Error(w, "json invalid", http.StatusBadRequest)
+			return
+		}
 
-	switch sensorType {
-	case "temperature":
-		value = float64(15 + rand.Intn(21))
+		err = database.SaveReading(db, reading)
+		if err != nil {
+			http.Error(w, "Erro ao salvar no banco", http.StatusInternalServerError)
+			return
+		}
 
-	case "humidity":
-		value = float64(30 + rand.Intn(61))
-
-	case "luminosity":
-		value = float64(rand.Intn(1001))
-
-	case "motion":
-		value = float64(rand.Intn(2))
-	}
-
-	return models.Sensor{
-		SensorID:  id,
-		Type:      sensorType,
-		Value:     value,
-		Timestamp: time.Now().UTC(),
+		fmt.Printf("Salvo no banco: [%s] %s = %.2f\n", reading.SensorID, reading.Type, reading.Value)
+		w.WriteHeader(http.StatusCreated)
 	}
 }
 
-func simulateSensor(id string, sensorType string, interval time.Duration) {
+func handleGetData(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Content-Type", "application/json")
 
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	for range ticker.C {
-
-		reading := generateReading(id, sensorType)
-
-		jsonData, err := json.Marshal(reading)
+		readings, err := database.GetReadings(db)
 		if err != nil {
-			fmt.Println("Erro ao gerar json: ", err)
-			continue
+			http.Error(w, "Erro ao buscar dados", http.StatusInternalServerError)
+			return
 		}
 
-		resp, err := http.Post(apiURL, "application/json", bytes.NewBuffer(jsonData))
+		err = json.NewEncoder(w).Encode(readings)
 		if err != nil {
-			fmt.Printf("[%s] Falha ao enviar para api: %v\n", id, err)
-			continue
+			http.Error(w, "Erro ao criar json", http.StatusInternalServerError)
+			return
 		}
-
-		_ = resp.Body.Close()
-
-		if resp.StatusCode == 200 || resp.StatusCode == 201 {
-			fmt.Printf("[%s] Leitura enviada com sucesso!\n", id)
-		} else {
-			fmt.Printf("[%s] API retornou um erro: %d\n", id, resp.StatusCode)
-		}
-
-		fmt.Printf("[%s] Leitura gerada: %s\n", id, string(jsonData))
 	}
 }
