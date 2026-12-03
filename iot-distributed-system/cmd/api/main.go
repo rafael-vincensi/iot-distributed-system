@@ -5,8 +5,24 @@ import (
 	"fmt"
 	"iot-distributed-system/internal/models"
 	"math/rand"
+	"os"
+	"os/signal"
 	"time"
 )
+
+func main() {
+	go simulateSensor("T010", "temperature", 3*time.Second)
+	go simulateSensor("T011", "humidity", 4*time.Second)
+	go simulateSensor("T012", "luminosity", 5*time.Second)
+	go simulateSensor("T013", "motion", 6*time.Second)
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt)
+
+	<-stop
+
+	fmt.Println("Encerrando..")
+}
 
 func generateReading(id, sensorType string) models.Sensor {
 
