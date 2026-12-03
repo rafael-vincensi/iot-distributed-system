@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"iot-distributed-system/internal/models"
 	"math/rand"
+	"net/http"
 	"os"
 	"os/signal"
 	"time"
 )
+
+const apiURL = "http://localhost:8080/api/sensor/data"
 
 func main() {
 	go simulateSensor("T010", "temperature", 3*time.Second)
@@ -51,6 +55,7 @@ func generateReading(id, sensorType string) models.Sensor {
 }
 
 func simulateSensor(id string, sensorType string, interval time.Duration) {
+
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
@@ -62,6 +67,20 @@ func simulateSensor(id string, sensorType string, interval time.Duration) {
 		if err != nil {
 			fmt.Println("Erro ao gerar json: ", err)
 			continue
+		}
+
+		resp, err := http.Post(apiURL, "application/json", bytes.NewBuffer(jsonData))
+		if err != nil {
+			fmt.Printf("[%s] Falha ao enviar para api: %v\n", id, err)
+			continue
+		}
+
+		_ = resp.Body.Close()
+
+		if resp.StatusCode == 200 || resp.StatusCode == 201 {
+			fmt.Printf("[%s] Leitura enviada com sucesso!\n", id)
+		} else {
+			fmt.Printf("[%s] API retornou um erro: %d\n", id, resp.StatusCode)
 		}
 
 		fmt.Printf("[%s] Leitura gerada: %s\n", id, string(jsonData))
