@@ -20,6 +20,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/sensor/data", handlePostData(db))
 	mux.HandleFunc("GET /api/sensor/data", handleGetData(db))
+	mux.Handle("/", http.FileServer(http.Dir("web")))
 
 	fmt.Println("API rodando em http://localhost:8080 ...")
 	log.Fatal(http.ListenAndServe(":8080", mux))
